@@ -257,6 +257,7 @@ export class City3DLayer {
 		}
 		if (this.opacity <= 0.001) return;
 		const pitch = this.map.getPitch();
+		if (pitch < 4) return;                        // looking straight down: the flat map already shows the buildings
 		const grow = Math.min(1, pitch / 35);          // flat when looking straight down
 		this.scaleZ = Math.max(0.02, grow) * this.opacity;
 		const proj = args?.defaultProjectionData?.mainMatrix ?? args;

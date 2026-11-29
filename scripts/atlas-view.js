@@ -284,9 +284,10 @@ export class AtlasView {
 			map.addSource(`nc-tr-${k}`, { type: "geojson", data: t });
 			const line = ["==", ["get", "kind"], "line"], st = ["==", ["get", "kind"], "station"];
 			map.addLayer({ id: `nc-tr-casing-${k}`, type: "line", source: `nc-tr-${k}`, filter: line, layout: { "line-join": "round", "line-cap": "round" },
-				paint: { "line-color": "#05060a", "line-width": ["interpolate", ["linear"], ["zoom"], z - 2, 4, z + 3, 9], "line-opacity": 0.75 } });
-			map.addLayer({ id: `nc-tr-line-${k}`, type: "line", source: `nc-tr-${k}`, filter: line, layout: { "line-join": "round", "line-cap": "round" },
-				paint: { "line-color": ["get", "color"], "line-width": ["interpolate", ["linear"], ["zoom"], z - 2, 2, z + 3, 5.5] } });
+				paint: { "line-color": "#05060a", "line-width": ["interpolate", ["linear"], ["zoom"], z - 2, 4, z + 3, 9], "line-opacity": 0.75, "line-offset": ["interpolate", ["linear"], ["zoom"], z - 2, ["*", ["coalesce", ["get", "off"], 0], 2.2], z + 3, ["*", ["coalesce", ["get", "off"], 0], 5.5]] } });
+			map.addLayer({ id: `nc-tr-line-${k}`, type: "line", source: `nc-tr-${k}`, filter: line, layout: { "line-join": "round", "line-cap": "round", "line-sort-key": ["coalesce", ["get", "sort"], 1] },
+				// lines sharing a track sit side by side ("off" = place in the bundle)
+				paint: { "line-color": ["get", "color"], "line-width": ["interpolate", ["linear"], ["zoom"], z - 2, 2, z + 3, 5.5], "line-offset": ["interpolate", ["linear"], ["zoom"], z - 2, ["*", ["coalesce", ["get", "off"], 0], 2.2], z + 3, ["*", ["coalesce", ["get", "off"], 0], 5.5]] } });
 			map.addLayer({ id: `nc-tr-st-${k}`, type: "circle", source: `nc-tr-${k}`, filter: st,
 				paint: { "circle-radius": ["interpolate", ["linear"], ["zoom"], z - 2, 3, z + 3, 7], "circle-color": ["case", ["get", "cargo"], "#71717a", "#ffffff"],
 					"circle-stroke-color": ["get", "color"], "circle-stroke-width": ["interpolate", ["linear"], ["zoom"], z - 2, 1.5, z + 3, 3] } });
@@ -394,7 +395,8 @@ export class AtlasView {
 			});
 			this._layers3d ??= {};
 			this._layers3d[k] = layer;
-			const before = ["nc-distlab-" + k, "nc-territory-fill"].find((l) => this.map.getLayer(l));
+			// under the NCART lines and labels, so the coloured lines stay readable in 3D
+			const before = [`nc-tr-casing-${k}`, "nc-distlab-" + k, "nc-territory-fill"].find((l) => this.map.getLayer(l));
 			this.map.addLayer(layer, before);
 		}
 	}
@@ -1287,6 +1289,7 @@ export class AtlasView {
 					.map((l) => `<span title="${esc(l.summary)}"><i style="background:${esc(l.color)}"></i>${esc(l.label)}</span>`).join("")}</div>` : ""}` : ""}
 				<label class="nc-check"><input type="checkbox" data-flag="labels" ${p.labels ? "checked" : ""}> Territory names</label>
 				${this.world?.eras?.[this.era]?.transitData ? `<label class="nc-check"><input type="checkbox" data-overlay="transit" ${this._transitOn() ? "checked" : ""}> ${esc(this.world.eras[this.era].transit?.label ?? "Transit")}</label>` : ""}
+				${this._transitOn() && this.world?.eras?.[this.era]?.transitData?.legend?.length ? `<div class="nc-threat-legend">${this.world.eras[this.era].transitData.legend.map((l) => `<span title="${esc((l.stations ?? []).join(" → "))}"><i style="background:${esc(l.color)}"></i>${esc(l.name)}</span>`).join("")}</div>` : ""}
 				${(this.world?.eras?.[this.era]?.overlays ?? []).map((o) => `
 				<label class="nc-check"><input type="checkbox" data-overlay="${esc(o.id)}" ${this._overlayOn(o) ? "checked" : ""}> ${esc(o.label ?? o.id)}</label>
 				${o.legendUrl && this._overlayOn(o) ? `<img class="nc-overlay-legend" src="${esc(o.legendUrl)}" alt="">` : ""}`).join("")}
