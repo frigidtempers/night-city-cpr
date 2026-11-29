@@ -1,0 +1,41 @@
+{
+  "id": "night-city-cpr",
+  "title": "Night City Atlas (Cyberpunk RED)",
+  "description": "An interactive map of Night City inside Foundry, with a 2045 (RED) / 2077 era toggle and district outlines. GMs place pins linked to journals, actors and scenes, draw gang and corp turf and routes, and choose who sees what. Everyone can measure distances with Cyberpunk RED travel times. Map content loads from a private data folder you supply.",
+  "version": "0.11.1",
+  "authors": [
+    {
+      "name": "frigidtempers"
+    }
+  ],
+  "compatibility": {
+    "minimum": "13",
+    "verified": "14"
+  },
+  "esmodules": [
+    "scripts/main.js"
+  ],
+  "styles": [
+    "lib/maplibre-gl.css",
+    "css/atlas.css"
+  ],
+  "socket": true,
+  "license": "MIT",
+  "relationships": {
+    "systems": [
+      {
+        "id": "cyberpunk-red-core-dmbank",
+        "type": "system",
+        "reason": "Built for DM Bank Night City Edition (Cyberpunk RED)."
+      },
+      {
+        "id": "cyberpunk-red-core",
+        "type": "system",
+        "reason": "Also works with the original Cyberpunk RED Core system."
+      }
+    ]
+  },
+  "url": "https://github.com/frigidtempers/night-city-cpr",
+  "manifest": "https://raw.githubusercontent.com/frigidtempers/night-city-cpr/main/module.json",
+  "download": "https://github.com/frigidtempers/night-city-cpr/raw/main/dist/night-city-cpr.zip"
+}
