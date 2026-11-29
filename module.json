@@ -2,7 +2,7 @@
   "id": "night-city-cpr",
   "title": "Night City Atlas (Cyberpunk RED)",
   "description": "An interactive map of Night City inside Foundry, with a 2045 (RED) / 2077 era toggle and district outlines. GMs place pins linked to journals, actors and scenes, draw gang and corp turf and routes, and choose who sees what. Everyone can measure distances with Cyberpunk RED travel times. Map content loads from a private data folder you supply.",
-  "version": "0.11.2",
+  "version": "0.11.3",
   "authors": [
     {
       "name": "frigidtempers"

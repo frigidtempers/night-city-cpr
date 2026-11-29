@@ -403,21 +403,19 @@ export class AtlasView {
 		const map = this.map;
 		if (!map) return;
 		const has = this._has3D();
-		this.root.querySelector(".nc-3d-btn")?.toggleAttribute("hidden", !has);
-		if (has) {
-			this._install3D();
-			map.setMaxPitch(70);
-			map.dragRotate.enable();
-			map.touchPitch?.enable();
-			map.keyboard?.enable();
-		} else {
-			if (map.getPitch() > 0 || map.getBearing() !== 0) map.jumpTo({ pitch: 0, bearing: 0 });
-			map.setMaxPitch(0);
-			map.dragRotate.disable();
-			map.touchPitch?.disable();
-		}
+		if (has) this._install3D();
+		// Every era can be turned and tilted (right-drag or Ctrl-drag); only eras with 3D data get buildings.
+		map.setMaxPitch(70);
+		map.dragRotate.enable();
+		map.touchPitch?.enable();
+		map.keyboard?.enable();
 		for (const [k, l] of Object.entries(this._layers3d ?? {})) l.setVisible(k === this.era && this.prefs.city3d !== false);
-		this.root.querySelector(".nc-3d-btn")?.classList.toggle("active", has && map.getPitch() > 5);
+		const btn = this.root.querySelector(".nc-3d-btn");
+		if (btn) {
+			btn.toggleAttribute("hidden", false);
+			btn.title = has ? "3D view (tilt the map; right-drag or Ctrl-drag to turn it)" : "Tilt the map (right-drag or Ctrl-drag to turn it)";
+			btn.classList.toggle("active", map.getPitch() > 5);
+		}
 	}
 
 	/* ---- threat levels (2045) */
@@ -672,10 +670,9 @@ export class AtlasView {
 			case "measure": return this.mode === "measure" ? this.cancelMode() : this.startMode("measure");
 			case "home": {
 				const v = this.viewDefaults;
-				return this.map.flyTo({ center: v.center, zoom: v.zoom, pitch: this._has3D() && this.prefs.view3d ? 60 : 0, bearing: this._has3D() && this.prefs.view3d ? -20 : 0 });
+				return this.map.flyTo({ center: v.center, zoom: v.zoom, pitch: this.prefs.view3d ? 60 : 0, bearing: this.prefs.view3d ? -20 : 0 });
 			}
 			case "tilt": {
-				if (!this._has3D()) return;
 				const up = this.map.getPitch() > 5;
 				this.prefs.view3d = !up; this._savePrefs();
 				return this.map.easeTo({ pitch: up ? 0 : 60, bearing: up ? 0 : this.map.getBearing() || -20, duration: 900 });
