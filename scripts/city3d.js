@@ -302,7 +302,7 @@ export class City3DLayer {
 		gl.uniform1f(this.box.u.uScaleZ, this.scaleZ);
 		gl.uniform3f(this.box.u.uColor, ...hex(colors.building ?? "#ba1c1f"));
 		gl.uniform3f(this.box.u.uEdge, ...hex(colors.edge ?? "#ff6b5e"));
-		gl.uniform1f(this.box.u.uEdgeOn, this.opts.edges === false ? 0 : 1);
+		gl.uniform1f(this.box.u.uEdgeOn, this.opts.edges ? 1 : 0);
 		gl.uniform1f(this.box.u.uOpacity, (this.opts.opacity ?? 0.95) * this.opacity);
 		gl.bindVertexArray(this.boxVao);
 		gl.drawElementsInstanced(gl.TRIANGLES, this.boxIdx, gl.UNSIGNED_SHORT, 0, this.boxCount);

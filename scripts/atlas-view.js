@@ -389,7 +389,7 @@ export class AtlasView {
 				origin: c.origin,
 				colors: c.colors,
 				opacity: c.opacity,
-				edges: this.prefs.edges3d ?? c.edges,
+				edges: this.prefs.edges3d ?? false,
 				meshes: c.meshes ?? []
 			});
 			this._layers3d ??= {};
@@ -1272,7 +1272,7 @@ export class AtlasView {
 				<div class="nc-era-switch">${this.eraKeys.map((k) => `<button type="button" data-era="${esc(k)}" class="${k === this.era ? "active" : ""}" style="--era-color:${esc(this.world.eras[k].color ?? "#1fb5c9")}">${esc(this.world.eras[k].label ?? k)}</button>`).join("")}</div>
 			</section>
 			<section><h4>Map</h4>
-				${this._has3D() ? `<label class="nc-shade">3D building outlines <input type="checkbox" data-edges3d ${(this.prefs.edges3d ?? this.world.eras[this.era].city3d?.edges ?? true) ? "checked" : ""}></label>` : ""}
+				${this._has3D() ? `<label class="nc-shade">3D building outlines <input type="checkbox" data-edges3d ${(this.prefs.edges3d ?? false) ? "checked" : ""}></label>` : ""}
 				${this.world?.eras?.[this.era]?.cleanTilesUrl && this.world.eras[this.era].imageUrl ? `<label class="nc-shade">Base map <select data-base>
 					<option value="clean" ${this._baseFor() === "clean" ? "selected" : ""}>${esc(this.world.eras[this.era].clean?.name ?? "Clean")}</option>
 					<option value="original" ${this._baseFor() === "original" ? "selected" : ""}>${esc(this.world.eras[this.era].imageName ?? "Original")}</option>
