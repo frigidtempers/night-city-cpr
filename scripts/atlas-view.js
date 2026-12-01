@@ -13,6 +13,7 @@ const EMPTY_FC = { type: "FeatureCollection", features: [] };
 /** Free glyph server for map text (territory and district names, ruler labels). */
 const GLYPHS = "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf";
 const FONT = ["Noto Sans Regular"];
+const FONT_BOLD = ["Noto Sans Bold"];
 
 const metresBetween = (a, b) => (a && b ? lineLength([a, b]) : 0);
 const SAME = (a, b) => Math.abs(a[0] - b[0]) < 1e-7 && Math.abs(a[1] - b[1]) < 1e-7;
@@ -151,6 +152,7 @@ export class AtlasView {
 	_installLayers() {
 		const map = this.map;
 		this.font = FONT;
+		this.fontBold = FONT_BOLD;
 		const firstSymbol = undefined;
 
 		// Softer, camera-relative light: walls facing away from it stay readable instead of fading into the ground
@@ -264,17 +266,25 @@ export class AtlasView {
 			layer({ id: `nc-dist-fill-${k}`, type: "fill", source: `nc-dist-${k}`, paint: { "fill-color": color, "fill-opacity": 0.035 } });
 			layer({ id: `nc-dist-glow-${k}`, type: "line", source: `nc-dist-${k}`, paint: { "line-color": color, "line-width": 5, "line-blur": 5, "line-opacity": 0.22 } });
 			layer({ id: `nc-dist-line-${k}`, type: "line", source: `nc-dist-${k}`, paint: { "line-color": color, "line-width": 2, "line-opacity": 0.85 } });
-			// Big areas (2045: The Island, North Side, ...): solid when zoomed out; click one to open it up
+			// Overview map (2045): the core rulebook's flat, colour-coded districts; click one to open it up
 			if (e.regionsData?.features?.length) {
-				add(`nc-reg-${k}`, { type: "geojson", data: e.regionsData });
-				// one name per piece (a zone can be split across the city)
-				add(`nc-reglab-${k}`, { type: "geojson", data: { type: "FeatureCollection", features: e.regionsData.features.flatMap((f) => {
+				const R = e.regionsData;
+				add(`nc-regback-${k}`, { type: "geojson", data: { type: "FeatureCollection", features: R.backdrop ?? [] } });
+				add(`nc-reg-${k}`, { type: "geojson", data: { type: "FeatureCollection", features: R.features } });
+				add(`nc-regroad-${k}`, { type: "geojson", data: { type: "FeatureCollection", features: R.roads ?? [] } });
+				add(`nc-reglab-${k}`, { type: "geojson", data: { type: "FeatureCollection", features: R.features.flatMap((f) => {
 					const p = f.properties ?? {};
 					const pieces = Array.isArray(p.labels) && p.labels.length ? p.labels : p.labelPoint ? [[p.labelPoint, p.label ?? p.name, p.fit]] : [];
-					return pieces.map(([pt, label, fit]) => ({ type: "Feature", properties: { name: p.name, label, fit, color: p.color || "#ffffff" }, geometry: { type: "Point", coordinates: pt } }));
+					return pieces.map(([pt, label, fit]) => ({ type: "Feature", properties: { name: p.name, label, fit, ink: p.textColor || "#111111" }, geometry: { type: "Point", coordinates: pt } }));
 				}) } });
-				layer({ id: `nc-reg-fill-${k}`, type: "fill", source: `nc-reg-${k}`, paint: { "fill-color": color, "fill-opacity": 0.4 } });
-				layer({ id: `nc-reg-line-${k}`, type: "line", source: `nc-reg-${k}`, paint: { "line-color": color, "line-width": 2.5, "line-opacity": 0.95 } });
+				layer({ id: `nc-regback-${k}`, type: "fill", source: `nc-regback-${k}`, paint: { "fill-color": ["get", "color"], "fill-opacity": 0.95 } });
+				layer({ id: `nc-reg-fill-${k}`, type: "fill", source: `nc-reg-${k}`, paint: { "fill-color": color, "fill-opacity": 0.95 } });
+				layer({ id: `nc-regroad-case-${k}`, type: "line", source: `nc-regroad-${k}`, layout: { "line-join": "round", "line-cap": "round" },
+					paint: { "line-color": "#6b4f1d", "line-width": ["interpolate", ["linear"], ["zoom"], 12, 3, 15, 7], "line-opacity": 0.6 } });
+				layer({ id: `nc-regroad-${k}`, type: "line", source: `nc-regroad-${k}`, layout: { "line-join": "round", "line-cap": "round" },
+					paint: { "line-color": "#f3d38a", "line-width": ["interpolate", ["linear"], ["zoom"], 12, 1.8, 15, 5] } });
+				layer({ id: `nc-reg-line-${k}`, type: "line", source: `nc-reg-${k}`, layout: { "line-join": "round" },
+					paint: { "line-color": "#141414", "line-width": ["interpolate", ["linear"], ["zoom"], 12, 1.6, 15, 3.5], "line-opacity": 0.95 } });
 			}
 			// Subdistricts: thin outlines and small names once zoomed in
 			if (e.subdistrictsData?.features?.length) {
@@ -363,10 +373,9 @@ export class AtlasView {
 					"text-opacity": ["interpolate", ["linear"], ["zoom"], z0 + 2, 0.95, z0 + 3.5, 0] } });
 			if (map.getSource(`nc-reglab-${k}`) && !map.getLayer(`nc-reglab-${k}`)) {
 				map.addLayer({ id: `nc-reglab-${k}`, type: "symbol", source: `nc-reglab-${k}`,
-					layout: { "text-field": ["get", "label"], "text-font": this.font, "text-letter-spacing": 0.3, "text-line-height": 1.0,
-						"text-size": fitted(14, 64, () => 22), "text-max-width": 30, "text-allow-overlap": true, "text-ignore-placement": true, "text-pitch-alignment": "viewport" },
-					paint: { "text-color": "#ffffff", "text-halo-color": ["get", "color"], "text-halo-width": 1.2, "text-halo-blur": 1.5,
-						"text-opacity": ["interpolate", ["linear"], ["zoom"], z0 + 1.1, 0.95, z0 + 1.7, 0] } });
+					layout: { "text-field": ["get", "label"], "text-font": this.fontBold ?? this.font, "text-letter-spacing": 0.04, "text-line-height": 1.08,
+						"text-size": fitted(9, 34, () => 14), "text-max-width": 30, "text-allow-overlap": true, "text-padding": 0, "text-pitch-alignment": "viewport" },
+					paint: { "text-color": ["get", "ink"], "text-halo-color": "rgba(255,255,255,0.35)", "text-halo-width": 0.6 } });
 			}
 		}
 	}
@@ -401,11 +410,33 @@ export class AtlasView {
 			const dfilt = open ? null : ["==", ["coalesce", ["get", "region"], ""], f || "__none__"];
 			for (const id of [`nc-dist-fill-${k}`, `nc-dist-glow-${k}`, `nc-dist-line-${k}`, `nc-distlab-${k}`, `nc-threat-${k}`, `nc-codelab-${k}`])
 				if (map.getLayer(id)) map.setFilter(id, dfilt);
-			// big areas: the opened one becomes see-through
+			// overview: the opened district becomes see-through; zoomed in, the whole overview fades away
 			const rfilt = f && !open ? ["!=", ["coalesce", ["get", "name"], ""], f] : null;
 			for (const id of [`nc-reg-fill-${k}`, `nc-reglab-${k}`]) if (map.getLayer(id)) map.setFilter(id, rfilt);
-			if (map.getLayer(`nc-reg-fill-${k}`)) map.setPaintProperty(`nc-reg-fill-${k}`, "fill-opacity", open ? 0 : f ? 0.55 : 0.4);
+			const setOp = (id, prop, v) => { if (map.getLayer(id)) map.setPaintProperty(id, prop, v); };
+			setOp(`nc-reg-fill-${k}`, "fill-opacity", open ? 0 : 0.95);
+			setOp(`nc-regback-${k}`, "fill-opacity", open ? 0 : f ? 0.6 : 0.95);
+			setOp(`nc-regroad-${k}`, "line-opacity", open ? 0 : 1);
+			setOp(`nc-regroad-case-${k}`, "line-opacity", open ? 0 : 0.6);
+			setOp(`nc-reg-line-${k}`, "line-opacity", open ? 0.35 : 0.95);
+			setOp(`nc-reglab-${k}`, "text-opacity", open ? 0 : 1);
 		}
+		// pins: hidden on the overview, except inside the opened district
+		const ov = this._overviewState();
+		if (ov !== this._lastOverview) { this._lastOverview = ov; this.render?.(); }
+	}
+
+	_overviewState() {
+		if (!this._hasRegions() || !this.map) return "off";
+		return this.map.getZoom() >= this._revealZoom() ? "open" : this._focus ? `focus:${this._focus}` : "overview";
+	}
+
+	_pinOnOverview(pin) {
+		const st = this._overviewState();
+		if (st === "off" || st === "open") return true;
+		if (!this._focus) return false;
+		const f = this.world.eras[this.era].regionsData.features.find((x) => x.properties.name === this._focus);
+		return !!f && Array.isArray(pin.coords) && pointInGeometry(pin.coords, f.geometry);
 	}
 
 	/** Which base map an era shows: "clean" (drawn from map data) when it has one, else the original image. */
@@ -430,7 +461,7 @@ export class AtlasView {
 			for (const id of [`nc-dist-fill-${k}`, `nc-dist-glow-${k}`, `nc-dist-line-${k}`]) vis(id, here && this.prefs.districts);
 			for (const id of [`nc-sub-line-${k}`, `nc-sublab-${k}`]) vis(id, here && this.prefs.districts && this.prefs.subdistricts !== false);
 			vis(`nc-distlab-${k}`, here && this.prefs.districtLabels);
-			for (const id of [`nc-reg-fill-${k}`, `nc-reg-line-${k}`]) vis(id, here && this.prefs.districts);
+			for (const id of [`nc-regback-${k}`, `nc-reg-fill-${k}`, `nc-reg-line-${k}`, `nc-regroad-case-${k}`, `nc-regroad-${k}`]) vis(id, here && this.prefs.districts);
 			vis(`nc-reglab-${k}`, here && this.prefs.districtLabels);
 			vis(`nc-threat-${k}`, here && this._shade(k) !== "none");
 			vis(`nc-codelab-${k}`, here && ["security", "utility"].includes(this._shade(k)));
@@ -660,7 +691,8 @@ export class AtlasView {
 
 		// Territories (clan areas draw above faction areas)
 		const territories = (this.data.territories ?? []).filter(visible).filter((t) =>
-			p.territories && p.factions[t.faction] !== false && (!t.clan || p.clans[t.clan] !== false) && t.coords?.length >= 3);
+			p.territories && p.factions[t.faction] !== false && (!t.clan || p.clans[t.clan] !== false) && t.coords?.length >= 3)
+			.filter((t) => this._pinOnOverview({ coords: centroid(t.coords) }));
 		this.map.getSource("nc-territories").setData({
 			type: "FeatureCollection",
 			features: territories.map((t) => ({
@@ -693,7 +725,7 @@ export class AtlasView {
 		this.map.getSource("nc-blocks")?.setData({ type: "FeatureCollection", features: this.host.isGM ? this._blocks().map((c) => ({ type: "Feature", properties: {}, geometry: { type: "Point", coordinates: c } })) : [] });
 
 		// Pins
-		const pins = p.pins === false ? [] : (this.data.pins ?? []).filter(visible).filter((pin) => p.pinTypes[pin.type] !== false);
+		const pins = p.pins === false ? [] : (this.data.pins ?? []).filter(visible).filter((pin) => p.pinTypes[pin.type] !== false).filter((pin) => this._pinOnOverview(pin));
 		const keep = new Set();
 		for (const pin of pins) {
 			keep.add(pin.id);
