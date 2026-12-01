@@ -112,6 +112,10 @@ export class AtlasView {
 			fadeDuration: 150
 		});
 		this.map.addControl(new this.ml.NavigationControl({ showCompass: true, visualizePitch: true }), "top-right");
+		this.map.on("zoomend", () => {
+			if (this._focus && this.map.getZoom() < (this.viewDefaults.zoom ?? 14) - 0.4) this._focus = null;
+			this._applyRegions();
+		});
 		this.map.on("pitchend", () => this.root.querySelector(".nc-3d-btn")?.classList.toggle("active", this.map.getPitch() > 5));
 		this.map.touchZoomRotate.disableRotation();
 		this.map.addControl(new this.ml.ScaleControl({ unit: this.host.units === "metric" ? "metric" : "imperial" }), "bottom-left");
@@ -250,16 +254,28 @@ export class AtlasView {
 			const e = this.world.eras[k];
 			add(`nc-dist-${k}`, { type: "geojson", data: e.districts ?? EMPTY_FC });
 			add(`nc-distlab-${k}`, { type: "geojson", data: { type: "FeatureCollection", features: (e.districts?.features ?? [])
-				.filter((f) => f.properties?.labelPoint).map((f) => ({ type: "Feature", properties: { name: f.properties.name, color: f.properties.color || "#ffffff" },
+				.filter((f) => f.properties?.labelPoint).map((f) => ({ type: "Feature", properties: { name: f.properties.name, label: f.properties.label ?? f.properties.name, fit: f.properties.fit ?? null, region: f.properties.region ?? "", color: f.properties.color || "#ffffff" },
 					geometry: { type: "Point", coordinates: f.properties.labelPoint } })) } });
 			const color = ["coalesce", ["get", "color"], "#ffffff"];
 			if (e.threat?.levels || e.codes) layer({ id: `nc-threat-${k}`, type: "fill", source: `nc-dist-${k}`, paint: { "fill-color": "#000000", "fill-opacity": 0.32 } });
 			if (e.codes) add(`nc-code-${k}`, { type: "geojson", data: { type: "FeatureCollection", features: (e.districts?.features ?? [])
 				.filter((f) => f.properties?.labelPoint && f.properties.security).map((f) => ({ type: "Feature",
-					properties: { s: `SEC ${f.properties.security.code}`, u: `UTIL ${f.properties.utility}` }, geometry: { type: "Point", coordinates: f.properties.labelPoint } })) } });
+					properties: { s: `SEC ${f.properties.security.code}`, u: `UTIL ${f.properties.utility}`, region: f.properties.region ?? "" }, geometry: { type: "Point", coordinates: f.properties.labelPoint } })) } });
 			layer({ id: `nc-dist-fill-${k}`, type: "fill", source: `nc-dist-${k}`, paint: { "fill-color": color, "fill-opacity": 0.035 } });
 			layer({ id: `nc-dist-glow-${k}`, type: "line", source: `nc-dist-${k}`, paint: { "line-color": color, "line-width": 5, "line-blur": 5, "line-opacity": 0.22 } });
 			layer({ id: `nc-dist-line-${k}`, type: "line", source: `nc-dist-${k}`, paint: { "line-color": color, "line-width": 2, "line-opacity": 0.85 } });
+			// Big areas (2045: The Island, North Side, ...): solid when zoomed out; click one to open it up
+			if (e.regionsData?.features?.length) {
+				add(`nc-reg-${k}`, { type: "geojson", data: e.regionsData });
+				// one name per piece (a zone can be split across the city)
+				add(`nc-reglab-${k}`, { type: "geojson", data: { type: "FeatureCollection", features: e.regionsData.features.flatMap((f) => {
+					const p = f.properties ?? {};
+					const pieces = Array.isArray(p.labels) && p.labels.length ? p.labels : p.labelPoint ? [[p.labelPoint, p.label ?? p.name, p.fit]] : [];
+					return pieces.map(([pt, label, fit]) => ({ type: "Feature", properties: { name: p.name, label, fit, color: p.color || "#ffffff" }, geometry: { type: "Point", coordinates: pt } }));
+				}) } });
+				layer({ id: `nc-reg-fill-${k}`, type: "fill", source: `nc-reg-${k}`, paint: { "fill-color": color, "fill-opacity": 0.4 } });
+				layer({ id: `nc-reg-line-${k}`, type: "line", source: `nc-reg-${k}`, paint: { "line-color": color, "line-width": 2.5, "line-opacity": 0.95 } });
+			}
 			// Subdistricts: thin outlines and small names once zoomed in
 			if (e.subdistrictsData?.features?.length) {
 				add(`nc-sub-${k}`, { type: "geojson", data: e.subdistrictsData });
@@ -332,14 +348,63 @@ export class AtlasView {
 				layout: { "text-field": ["get", "s"], "text-font": this.font, "text-size": 13, "text-offset": [0, 1.6], "text-allow-overlap": true, "text-ignore-placement": true },
 				paint: { "text-color": "#ffffff", "text-halo-color": "#05060a", "text-halo-width": 2.2 } });
 		}
+		const z0 = this.viewDefaults.zoom ?? 14;
+		// Names sized to fit inside their area ("fit" = size at zoom 14), clamped so they stay readable
+		const fitted = (lo, hi, fallback) => ["interpolate", ["linear"], ["zoom"],
+			...[11, 12, 13, 14, 15, 16, 17, 18].flatMap((z) => [z, ["case", ["to-boolean", ["get", "fit"]],
+				["min", hi, ["max", lo, ["*", ["to-number", ["get", "fit"]], 2 ** (z - 14)]]], fallback(z)]])];
 		for (const k of this.eraKeys) {
 			if (map.getLayer(`nc-distlab-${k}`)) continue;
 			map.addLayer({ id: `nc-distlab-${k}`, type: "symbol", source: `nc-distlab-${k}`,
-				layout: { "text-field": ["get", "name"], "text-font": this.font, "text-transform": "uppercase", "text-letter-spacing": 0.25,
-					"text-size": ["interpolate", ["linear"], ["zoom"], (this.viewDefaults.zoom ?? 14) - 1.5, 12, (this.viewDefaults.zoom ?? 14) + 1.5, 20],
-					"text-allow-overlap": true, "text-ignore-placement": true, "text-pitch-alignment": "viewport" },
-				paint: { "text-color": ["get", "color"], "text-halo-color": "#05060a", "text-halo-width": 2,
-					"text-opacity": ["interpolate", ["linear"], ["zoom"], (this.viewDefaults.zoom ?? 14) + 1.5, 0.95, (this.viewDefaults.zoom ?? 14) + 3, 0] } });
+				layout: { "text-field": ["get", "label"], "text-font": this.font, "text-letter-spacing": 0.18, "text-line-height": 1.05,
+					"text-size": fitted(9, 30, (z) => Math.max(10, Math.min(20, 12 + (z - (z0 - 1.5)) * 8 / 3))),
+					"text-max-width": 30, "text-allow-overlap": false, "text-padding": 1, "text-pitch-alignment": "viewport" },
+				paint: { "text-color": ["get", "color"], "text-halo-color": "#05060a", "text-halo-width": 1.8,
+					"text-opacity": ["interpolate", ["linear"], ["zoom"], z0 + 2, 0.95, z0 + 3.5, 0] } });
+			if (map.getSource(`nc-reglab-${k}`) && !map.getLayer(`nc-reglab-${k}`)) {
+				map.addLayer({ id: `nc-reglab-${k}`, type: "symbol", source: `nc-reglab-${k}`,
+					layout: { "text-field": ["get", "label"], "text-font": this.font, "text-letter-spacing": 0.3, "text-line-height": 1.0,
+						"text-size": fitted(14, 64, () => 22), "text-max-width": 30, "text-allow-overlap": true, "text-ignore-placement": true, "text-pitch-alignment": "viewport" },
+					paint: { "text-color": "#ffffff", "text-halo-color": ["get", "color"], "text-halo-width": 1.2, "text-halo-blur": 1.5,
+						"text-opacity": ["interpolate", ["linear"], ["zoom"], z0 + 1.1, 0.95, z0 + 1.7, 0] } });
+			}
+		}
+	}
+
+	/* ---- big areas: solid when zoomed out, opened up by a click or by zooming in */
+
+	_hasRegions(era = this.era) { return !!this.world?.eras?.[era]?.regionsData?.features?.length; }
+	_revealZoom() { return (this.viewDefaults.zoom ?? 14) + 1.4; }
+	regionAt(pt) { return (this.world?.eras?.[this.era]?.regionsData?.features ?? []).find((f) => pointInGeometry(pt, f.geometry)) ?? null; }
+
+	/** Open one big area (or null to close): its districts show, the others stay solid. */
+	focusRegion(name, { fly = true } = {}) {
+		this._focus = name || null;
+		if (name && fly) {
+			const f = this.regionAt ? (this.world.eras[this.era].regionsData.features.find((x) => x.properties.name === name)) : null;
+			if (f) {
+				const g = f.geometry, rings = g.type === "Polygon" ? g.coordinates : g.coordinates.flat();
+				this.map.fitBounds(bbox(rings.flat()), { padding: 50, maxZoom: this._revealZoom() - 0.15, duration: 700 });
+			}
+		}
+		this._applyRegions();
+	}
+
+	_applyRegions() {
+		const map = this.map;
+		if (!map?.getStyle?.()) return;
+		for (const k of this.eraKeys) {
+			if (!this.world.eras[k]?.regionsData) continue;
+			const open = map.getZoom() >= this._revealZoom();
+			const f = k === this.era ? this._focus : null;
+			// districts: hidden while zoomed out, except inside the opened area
+			const dfilt = open ? null : ["==", ["coalesce", ["get", "region"], ""], f || "__none__"];
+			for (const id of [`nc-dist-fill-${k}`, `nc-dist-glow-${k}`, `nc-dist-line-${k}`, `nc-distlab-${k}`, `nc-threat-${k}`, `nc-codelab-${k}`])
+				if (map.getLayer(id)) map.setFilter(id, dfilt);
+			// big areas: the opened one becomes see-through
+			const rfilt = f && !open ? ["!=", ["coalesce", ["get", "name"], ""], f] : null;
+			for (const id of [`nc-reg-fill-${k}`, `nc-reglab-${k}`]) if (map.getLayer(id)) map.setFilter(id, rfilt);
+			if (map.getLayer(`nc-reg-fill-${k}`)) map.setPaintProperty(`nc-reg-fill-${k}`, "fill-opacity", open ? 0 : f ? 0.55 : 0.4);
 		}
 	}
 
@@ -365,6 +430,8 @@ export class AtlasView {
 			for (const id of [`nc-dist-fill-${k}`, `nc-dist-glow-${k}`, `nc-dist-line-${k}`]) vis(id, here && this.prefs.districts);
 			for (const id of [`nc-sub-line-${k}`, `nc-sublab-${k}`]) vis(id, here && this.prefs.districts && this.prefs.subdistricts !== false);
 			vis(`nc-distlab-${k}`, here && this.prefs.districtLabels);
+			for (const id of [`nc-reg-fill-${k}`, `nc-reg-line-${k}`]) vis(id, here && this.prefs.districts);
+			vis(`nc-reglab-${k}`, here && this.prefs.districtLabels);
 			vis(`nc-threat-${k}`, here && this._shade(k) !== "none");
 			vis(`nc-codelab-${k}`, here && ["security", "utility"].includes(this._shade(k)));
 			if (map.getLayer(`nc-codelab-${k}`)) map.setLayoutProperty(`nc-codelab-${k}`, "text-field", ["get", this._shade(k) === "utility" ? "u" : "s"]);
@@ -372,6 +439,7 @@ export class AtlasView {
 			for (const id of [`nc-tr-casing-${k}`, `nc-tr-line-${k}`, `nc-tr-st-${k}`, `nc-tr-lab-${k}`]) vis(id, here && this._transitOn());
 		}
 		this._update3D();
+		this._applyRegions();
 		this._updateEraButton();
 	}
 
@@ -682,6 +750,7 @@ export class AtlasView {
 			case "measure": return this.mode === "measure" ? this.cancelMode() : this.startMode("measure");
 			case "home": {
 				const v = this.viewDefaults;
+				this._focus = null; this._applyRegions();
 				return this.map.flyTo({ center: v.center, zoom: v.zoom, pitch: this.prefs.view3d ? 60 : 0, bearing: this.prefs.view3d ? -20 : 0 });
 			}
 			case "tilt": {
@@ -819,6 +888,11 @@ export class AtlasView {
 		if (route) return this._showRoute(route.properties.id, ev.lngLat);
 		const terr = hits.filter((f) => f.layer.id === "nc-territory-fill").sort((a, b) => (b.properties.sort ?? 0) - (a.properties.sort ?? 0))[0];
 		if (terr) return this._showTerritory(terr.properties.id, ev.lngLat);
+		if (this.prefs.districts && this._hasRegions() && this.map.getZoom() < this._revealZoom()) {
+			const reg = this.regionAt(pt);
+			if (!reg) { this.popup?.remove(); if (this._focus) this.focusRegion(null); return; }
+			if (reg.properties.name !== this._focus) { this.popup?.remove(); return this.focusRegion(reg.properties.name); }
+		}
 		const district = this.prefs.districts ? this.districtAt(pt) : null;
 		if (district) return this._showDistrict(district, ev.lngLat);
 		this.popup?.remove();
@@ -1258,6 +1332,7 @@ export class AtlasView {
 		}
 		if (r.district) {
 			this.map.flyTo({ center: r.coords, zoom: Math.max(this.map.getZoom(), (this.viewDefaults.zoom ?? 14) + 1), essential: true });
+			if (r.district?.properties?.region && this._hasRegions()) { this._focus = r.district.properties.region; this._applyRegions(); }
 			return this.map.once("moveend", () => this._showDistrict(r.district, { lng: r.coords[0], lat: r.coords[1] }));
 		}
 	}

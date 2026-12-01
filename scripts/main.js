@@ -74,10 +74,11 @@ function loadWorld({ reload = false } = {}) {
 					e.districts ? get(e.districts).catch((err) => (console.warn(`${MODULE_ID} |`, err), null)) : null,
 					e.buildings ? get(e.buildings).catch((err) => (console.warn(`${MODULE_ID} |`, err), null)) : null
 				]);
+				const regions = e.regions ? await get(e.regions).catch((err) => (console.warn(`${MODULE_ID} |`, err), null)) : null;
 				const subdistricts = e.subdistricts ? await get(e.subdistricts).catch((err) => (console.warn(`${MODULE_ID} |`, err), null)) : null;
 				const buildings = rawBuildings?.format === "grid-rects" ? gridRectsToGeoJSON(rawBuildings) : rawBuildings;
 				const overlays = (e.overlays ?? []).map((o) => ({ ...o, imageUrl: o.image ? `${base}/${o.image}` : null, legendUrl: o.legend ? `${base}/${o.legend}` : null }));
-				eras[key] = { ...e, key, imageUrl: e.image ? `${base}/${e.image}` : null, streetsUrl: e.streets ? `${base}/${e.streets}` : null, subdistrictsData: subdistricts, city3dUrl: e.city3d?.folder ? `${base}/${e.city3d.folder}` : null, cleanTilesUrl: e.clean?.tiles ? new URL(`${base}/${e.clean.tiles}`, window.location.href).href.replace(/%7B/g, "{").replace(/%7D/g, "}") : null, districts, buildings, overlays, transitData: transit };
+				eras[key] = { ...e, key, imageUrl: e.image ? `${base}/${e.image}` : null, streetsUrl: e.streets ? `${base}/${e.streets}` : null, subdistrictsData: subdistricts, regionsData: regions, city3dUrl: e.city3d?.folder ? `${base}/${e.city3d.folder}` : null, cleanTilesUrl: e.clean?.tiles ? new URL(`${base}/${e.clean.tiles}`, window.location.href).href.replace(/%7B/g, "{").replace(/%7D/g, "}") : null, districts, buildings, overlays, transitData: transit };
 			}
 			if (!Object.keys(eras).length) throw new Error("manifest.json lists no eras");
 			return { view: { ...FALLBACK_VIEW, ...(manifest.view ?? {}) }, eras, manifest };
