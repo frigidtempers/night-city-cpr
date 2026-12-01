@@ -494,6 +494,14 @@ export class AtlasView {
 		return this.eraKeys[(i + 1) % this.eraKeys.length];
 	}
 
+	/** "Read in the book" buttons for printed page numbers (only when a book PDF is set up for this era). */
+	_bookButtons(pages) {
+		const list = [...new Set((pages ?? []).map(Number).filter((n) => n > 0))];
+		if (!list.length || !this.host.bookFor?.(this.era)) return "";
+		const title = this.host.bookFor(this.era).title;
+		return `<div class="nc-card-foot nc-card-foot-start">${list.map((n) => `<button type="button" data-act="book-${n}"><i class="fa-solid fa-book-open"></i> ${esc(title)}, p. ${n}</button>`).join("")}</div>`;
+	}
+
 	/** The district (current era) under a point, or null. */
 	districtAt(pt) {
 		return (this.world?.eras?.[this.era]?.districts?.features ?? []).find((f) => pointInGeometry(pt, f.geometry)) ?? null;
@@ -525,6 +533,7 @@ export class AtlasView {
 			<div class="nc-card" style="--card-color:${esc(p.color || "#ffffff")}">
 				<div class="nc-card-head"><i class="fa-solid fa-city"></i><div><div class="nc-card-title">${esc(p.name)}</div><div class="nc-card-sub">${esc(sub)}</div></div></div>
 				${threatBlock}${codesBlock}
+				${this._bookButtons(p.page ? [p.page] : [])}
 				<div class="nc-card-foot nc-card-foot-start">
 					${this.host.isGM ? `<button type="button" data-act="pin"><i class="fa-solid fa-map-pin"></i> Add a pin</button>` : ""}
 					<button type="button" data-act="measure"><i class="fa-solid fa-ruler"></i> Measure from here</button>
@@ -534,6 +543,7 @@ export class AtlasView {
 		this._popup(pt, html, (act) => {
 			this.popup?.remove();
 			if (act === "pin") this.host.createPin(pt);
+			else if (act.startsWith("book-")) this.host.openBook?.(Number(act.slice(5)), p.name);
 			else if (act === "measure") this.startMode("measure", { start: pt });
 			else if (act === "roll-sec") this.host.rollCode({ kind: "security", place: p.name, era: this.era, code: sec.code, faction: sec.faction, intensity: sec.intensity });
 			else if (act === "roll-util") this.host.rollCode({ kind: "utility", place: p.name, era: this.era, code: Number(util) });
@@ -615,7 +625,7 @@ export class AtlasView {
 		this.map.getSource("nc-blocks")?.setData({ type: "FeatureCollection", features: this.host.isGM ? this._blocks().map((c) => ({ type: "Feature", properties: {}, geometry: { type: "Point", coordinates: c } })) : [] });
 
 		// Pins
-		const pins = (this.data.pins ?? []).filter(visible).filter((pin) => p.pinTypes[pin.type] !== false);
+		const pins = p.pins === false ? [] : (this.data.pins ?? []).filter(visible).filter((pin) => p.pinTypes[pin.type] !== false);
 		const keep = new Set();
 		for (const pin of pins) {
 			keep.add(pin.id);
@@ -1100,12 +1110,14 @@ export class AtlasView {
 				<div class="nc-card-head"><i class="${esc(type.icon)}"></i><div><div class="nc-card-title">${esc(pin.name || type.name)}</div><div class="nc-card-sub">${esc(type.name)}</div></div></div>
 				${pin.image ? `<img class="nc-card-img" src="${esc(pin.image)}" alt="">` : ""}
 				${pin.note ? `<div class="nc-card-note">${nl2br(pin.note)}</div>` : ""}
+				${this._bookButtons(pin.pages)}
 				<div class="nc-card-foot">${this._audienceText(pin)}${this._linkButton(pin)}</div>
 				${this.host.isGM && this.host.rollCode && pin.codes?.length ? `<div class="nc-card-foot nc-card-foot-start">${pin.codes.map((c, i) => `<button type="button" data-act="roll-pin-${i}"><i class="fa-solid fa-shield-halved"></i> Roll SEC ${esc(c.security)}${pin.codes.length > 1 ? ` (${esc(c.name)})` : ""}</button>`).join("")}</div>` : ""}
 				${this._gmButtons("pin", [["route-from", "fa-route", "Route from here to another pin"], ...(this.host.showToPlayers ? [["share", "fa-bullhorn", "Show this to the players"]] : [])])}
 			</div>`;
 		this._popup(pin.coords, html, (act) => {
 			if (act === "open") return this.host.openLink(pin.link);
+			if (act.startsWith("book-")) return this.host.openBook?.(Number(act.slice(5)), pin.name);
 			if (act.startsWith("roll-pin-")) { const c = pin.codes[Number(act.slice(9))]; return this.host.rollCode({ kind: "security", place: c.name, era: this.era, code: c.security, faction: c.faction, intensity: c.intensity }); }
 			if (act === "edit") return this.host.editPin(pin);
 			if (act === "reveal") return this.host.toggleRevealed("pins", pin);
@@ -1294,7 +1306,9 @@ export class AtlasView {
 				<label class="nc-check"><input type="checkbox" data-overlay="${esc(o.id)}" ${this._overlayOn(o) ? "checked" : ""}> ${esc(o.label ?? o.id)}</label>
 				${o.legendUrl && this._overlayOn(o) ? `<img class="nc-overlay-legend" src="${esc(o.legendUrl)}" alt="">` : ""}`).join("")}
 			</section>
-			<section><h4>Pins</h4>${c.pinTypes.map((t) => chk("pinTypes", t.id, t.name, t.color, t.icon)).join("") || '<div class="nc-dim">No pin types</div>'}</section>
+			<section><h4><label class="nc-check"><input type="checkbox" data-flag="pins" ${p.pins !== false ? "checked" : ""}> Pins</label></h4>
+				<div class="nc-pin-all"><button type="button" data-pins-all="1">Show all</button><button type="button" data-pins-all="0">Hide all</button></div>
+				${c.pinTypes.map((t) => chk("pinTypes", t.id, t.name, t.color, t.icon)).join("") || '<div class="nc-dim">No pin types</div>'}</section>
 			<section><h4><label class="nc-check"><input type="checkbox" data-flag="territories" ${p.territories ? "checked" : ""}> Territories</label></h4>
 				${(() => { const used = new Set((this.data.territories ?? []).filter((t) => this.host.canSee(t) && (this.host.inEra?.(t, this.era) ?? true)).map((t) => t.faction));
 					const list = c.factions.filter((f) => used.has(f.id));
@@ -1332,6 +1346,13 @@ export class AtlasView {
 			(p[i.dataset.group] ??= {})[i.dataset.id] = i.checked;
 			this._savePrefs();
 			this.render();
+		}));
+		this.panel.querySelectorAll("[data-pins-all]").forEach((b) => b.addEventListener("click", () => {
+			const on = b.dataset.pinsAll === "1";
+			p.pins = true;
+			for (const t of c.pinTypes) p.pinTypes[t.id] = on;
+			if (!on) p.pins = false;
+			this._savePrefs(); this._applyEra(); this.render(); this._renderPanel();
 		}));
 		this.panel.querySelectorAll("input[data-flag]").forEach((i) => i.addEventListener("change", () => {
 			p[i.dataset.flag] = i.checked;

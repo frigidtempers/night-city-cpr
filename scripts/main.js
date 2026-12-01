@@ -171,6 +171,48 @@ async function migrateFrame() {
 	if (count) ui.notifications.info(`Night City Atlas: moved ${count} pins, territories and routes onto the new map.`);
 }
 
+/** 0.12: 2045 gang turf is now drawn around each gang's hangouts instead of whole districts. Offer to swap the old turf once. */
+async function replaceOldTurf() {
+	if (!game.user.isGM || game.users.activeGM?.id !== game.user.id) return;
+	const data = getData();
+	const old = data.territories.filter((t) => t.source === "nc2045-gangs" && t.era === "2045");
+	if (!old.length || data.config.turf2045 === "hangouts") return;
+	const ok = await foundry.applications.api.DialogV2.confirm({
+		window: { title: "Night City Atlas: new 2045 gang turf" },
+		content: `<p>Gang turf for 2045 is now drawn around each gang's actual hangouts instead of covering whole districts.</p><p>Replace the ${old.length} old district-wide territories with the new turf? Territories you drew yourself are kept.</p>`
+	});
+	await updateData((d) => {
+		if (ok) d.territories = d.territories.filter((t) => !(t.source === "nc2045-gangs" && t.era === "2045"));
+		d.config.turf2045 = "hangouts";
+	});
+	if (ok) await importStarterPack("2045", "gangs", { hidden: false });
+}
+
+/** A window showing the user's own sourcebook PDF (Foundry's built-in PDF viewer), opened at a page. */
+class BookViewer extends foundry.applications.api.ApplicationV2 {
+	static DEFAULT_OPTIONS = {
+		id: "nc-book-viewer",
+		classes: ["nc-book-window"],
+		window: { title: "Night City 2045", icon: "fa-solid fa-book-open", resizable: true },
+		position: { width: 820, height: 900 }
+	};
+	static show(book, page, label) {
+		const app = (BookViewer._app ??= new BookViewer());
+		app.book = book; app.page = page; app.label = label;
+		app.render({ force: true, window: { title: `${book.title} · p. ${page - Number(game.settings.get(MODULE_ID, "bookPageOffset") || 0)}${label ? ` · ${label}` : ""}` } });
+		app.bringToFront?.();
+	}
+	async _renderHTML() {
+		const file = this.book.src.startsWith("http") ? this.book.src : `${window.location.origin}${foundry.utils.getRoute(this.book.src.replace(/^\//, ""))}`;
+		const viewer = foundry.utils.getRoute("scripts/pdfjs/web/viewer.html");
+		const el = document.createElement("iframe");
+		el.className = "nc-book-frame";
+		el.src = `${viewer}?file=${encodeURIComponent(file)}#page=${this.page}`;
+		return el;
+	}
+	_replaceHTML(result, content) { content.replaceChildren(result); }
+}
+
 /** Offer each era's starter packs to the GM once per world. */
 async function offerStarterPins() {
 	if (!game.user.isGM || game.users.activeGM?.id !== game.user.id) return;
@@ -342,6 +384,20 @@ function makeHost() {
 				content: `<div class="nc-chat-roll"><b>${esc(place)}</b> (${esc(era)}): ${kind === "utility" ? `Utility Code ${code}` : `Security Code ${code}`}<ul>${rows.join("")}</ul></div>` });
 		},
 		/** GM: change a district's threat level for this era (null = back to the book's rating). */
+		/** The sourcebook PDF set up for an era, if this user may open it. */
+		bookFor(era) {
+			if (era !== "2045") return null;
+			const src = String(game.settings.get(MODULE_ID, "book2045") || "").trim();
+			if (!src || (!game.user.isGM && !game.settings.get(MODULE_ID, "bookPlayers"))) return null;
+			return { src, title: "Night City 2045" };
+		},
+		/** Open the era's sourcebook at a printed page number, in a Foundry window. */
+		openBook(page, label = "", era = "2045") {
+			const b = this.bookFor(era);
+			if (!b) return;
+			const n = Math.max(1, Math.round(Number(page) + Number(game.settings.get(MODULE_ID, "bookPageOffset") || 0)));
+			BookViewer.show(b, n, label);
+		},
 		/** GM: crossings where roads only carry straight on (overpasses), per era. */
 		setStreetBlocks: (era, list) => updateData((d) => { (d.config.streetBlocks ??= {})[era] = list; }),
 		setThreat: (era, district, key) => updateData((d) => {
@@ -658,6 +714,21 @@ Hooks.once("init", () => {
 		name: "Distance units", scope: "world", config: true, type: String, default: "metric",
 		choices: { metric: "Kilometres / metres", imperial: "Miles / feet" }
 	});
+	game.settings.register(MODULE_ID, "book2045", {
+		name: "Night City 2045 PDF (your own copy)",
+		hint: "Upload your Night City 2045 PDF to Foundry's Data folder and pick it here. Pins and districts then get buttons that open the book at their page.",
+		scope: "world", config: true, type: String, default: "", filePicker: "any"
+	});
+	game.settings.register(MODULE_ID, "bookPageOffset", {
+		name: "PDF page offset",
+		hint: "How many pages the PDF is ahead of the printed page numbers (Night City 2045's PDF: 1, because of the cover). Change it if the book opens a page or two off.",
+		scope: "world", config: true, type: Number, default: 1
+	});
+	game.settings.register(MODULE_ID, "bookPlayers", {
+		name: "Players can open the book",
+		hint: "Off: only GMs see the book buttons.",
+		scope: "world", config: true, type: Boolean, default: false
+	});
 	game.settings.register(MODULE_ID, "carSpeed", {
 		name: "Car speed in the city (km/h)",
 		hint: "Used for the ruler's driving time. Walking (4 km/h) and running (11 km/h) follow Cyberpunk RED's narrative movement. City traffic is far below a groundcar's top speed.",
@@ -729,7 +800,7 @@ Hooks.once("ready", () => {
 	};
 	game.modules.get(MODULE_ID).api = api;
 
-	migrateFrame().then(() => offerStarterPins());
+	migrateFrame().then(() => replaceOldTurf()).then(() => offerStarterPins());
 
 	game.socket.on(SOCKET, (msg) => {
 		if (msg?.action !== "open") return;
