@@ -171,21 +171,34 @@ async function migrateFrame() {
 	if (count) ui.notifications.info(`Night City Atlas: moved ${count} pins, territories and routes onto the new map.`);
 }
 
-/** 0.12: 2045 gang turf is now drawn around each gang's hangouts instead of whole districts. Offer to swap the old turf once. */
-async function replaceOldTurf() {
+/**
+ * 2045 starter content was rebuilt (0.13): every numbered location from the book's district maps,
+ * and gang turf drawn around hangouts and influence markers. Offer to swap the old copies once.
+ * Pins, territories and routes the GM made themselves are never touched.
+ */
+async function refresh2045Packs() {
 	if (!game.user.isGM || game.users.activeGM?.id !== game.user.id) return;
 	const data = getData();
-	const old = data.territories.filter((t) => t.source === "nc2045-gangs" && t.era === "2045");
-	if (!old.length || data.config.turf2045 === "hangouts") return;
+	if (data.config.packs2045 === "district-maps") return;
+	const oldPins = data.pins.filter((p) => p.source === "nc2045" && p.era === "2045");
+	const oldTurf = data.territories.filter((t) => ["nc2045-gangs", "nc2045-hangouts"].includes(t.source) && t.era === "2045");
+	if (!oldPins.length && !oldTurf.length) { await updateData((d) => { d.config.packs2045 = "district-maps"; }); return; }
 	const ok = await foundry.applications.api.DialogV2.confirm({
-		window: { title: "Night City Atlas: new 2045 gang turf" },
-		content: `<p>Gang turf for 2045 is now drawn around each gang's actual hangouts instead of covering whole districts.</p><p>Replace the ${old.length} old district-wide territories with the new turf? Territories you drew yourself are kept.</p>`
+		window: { title: "Night City Atlas: new 2045 pins and turf" },
+		content: `<p>The 2045 map now has every numbered location from Night City 2045's district maps (about 530 pins, each with its page and codes), and gang turf drawn around each gang's hangouts and influence markers.</p>
+			<p>Replace the ${oldPins.length} old book pins and ${oldTurf.length} old turf areas with the new ones? Anything you made yourself is kept. Notes you typed on the old book pins will be lost.</p>`
 	});
 	await updateData((d) => {
-		if (ok) d.territories = d.territories.filter((t) => !(t.source === "nc2045-gangs" && t.era === "2045"));
-		d.config.turf2045 = "hangouts";
+		if (ok) {
+			d.pins = d.pins.filter((p) => !(p.source === "nc2045" && p.era === "2045"));
+			d.territories = d.territories.filter((t) => !(["nc2045-gangs", "nc2045-hangouts"].includes(t.source) && t.era === "2045"));
+		}
+		d.config.packs2045 = "district-maps";
 	});
-	if (ok) await importStarterPack("2045", "gangs", { hidden: false });
+	if (ok) {
+		await importStarterPack("2045", "pins", { hidden: false });
+		await importStarterPack("2045", "gangs", { hidden: false });
+	}
 }
 
 /** A window showing the user's own sourcebook PDF (Foundry's built-in PDF viewer), opened at a page. */
@@ -800,7 +813,7 @@ Hooks.once("ready", () => {
 	};
 	game.modules.get(MODULE_ID).api = api;
 
-	migrateFrame().then(() => replaceOldTurf()).then(() => offerStarterPins());
+	migrateFrame().then(() => refresh2045Packs()).then(() => offerStarterPins());
 
 	game.socket.on(SOCKET, (msg) => {
 		if (msg?.action !== "open") return;
