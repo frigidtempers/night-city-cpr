@@ -363,18 +363,22 @@ export class AtlasView {
 		const fitted = (lo, hi, fallback) => ["interpolate", ["linear"], ["zoom"],
 			...[11, 12, 13, 14, 15, 16, 17, 18].flatMap((z) => [z, ["case", ["to-boolean", ["get", "fit"]],
 				["min", hi, ["max", lo, ["*", ["to-number", ["get", "fit"]], 2 ** (z - 14)]]], fallback(z)]])];
+		// Atlas-style names: one small, even size (growing gently with zoom), shrunk only where the area is too small
+		const small = (cap14) => ["interpolate", ["linear"], ["zoom"],
+			...[11, 12, 13, 14, 15, 16, 17, 18].flatMap((z) => [z, ["max", 7, ["min", +(cap14 * 2 ** ((z - 14) * 0.5)).toFixed(2),
+				["*", ["to-number", ["coalesce", ["get", "fit"], 99]], 2 ** (z - 14)]]]])];
 		for (const k of this.eraKeys) {
 			if (map.getLayer(`nc-distlab-${k}`)) continue;
 			map.addLayer({ id: `nc-distlab-${k}`, type: "symbol", source: `nc-distlab-${k}`,
-				layout: { "text-field": ["get", "label"], "text-font": this.font, "text-letter-spacing": 0.18, "text-line-height": 1.05,
-					"text-size": fitted(9, 30, (z) => Math.max(10, Math.min(20, 12 + (z - (z0 - 1.5)) * 8 / 3))),
+				layout: { "text-field": ["get", "label"], "text-font": this.font, "text-letter-spacing": 0.14, "text-line-height": 1.1,
+					"text-size": small(11),
 					"text-max-width": 30, "text-allow-overlap": false, "text-padding": 1, "text-pitch-alignment": "viewport" },
 				paint: { "text-color": ["get", "color"], "text-halo-color": "#05060a", "text-halo-width": 1.8,
 					"text-opacity": ["interpolate", ["linear"], ["zoom"], z0 + 2, 0.95, z0 + 3.5, 0] } });
 			if (map.getSource(`nc-reglab-${k}`) && !map.getLayer(`nc-reglab-${k}`)) {
 				map.addLayer({ id: `nc-reglab-${k}`, type: "symbol", source: `nc-reglab-${k}`,
-					layout: { "text-field": ["get", "label"], "text-font": this.fontBold ?? this.font, "text-letter-spacing": 0.04, "text-line-height": 1.08,
-						"text-size": fitted(9, 34, () => 14), "text-max-width": 30, "text-allow-overlap": true, "text-padding": 0, "text-pitch-alignment": "viewport" },
+					layout: { "text-field": ["get", "label"], "text-font": this.fontBold ?? this.font, "text-letter-spacing": 0.12, "text-line-height": 1.1,
+						"text-size": small(12), "text-max-width": 30, "text-allow-overlap": true, "text-padding": 0, "text-pitch-alignment": "viewport" },
 					paint: { "text-color": ["get", "ink"], "text-halo-color": "rgba(255,255,255,0.35)", "text-halo-width": 0.6 } });
 			}
 		}
