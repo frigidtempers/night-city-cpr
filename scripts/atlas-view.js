@@ -96,7 +96,7 @@ export class AtlasView {
 			center: v.center,
 			zoom: v.zoom,
 			pitch: 0,
-			bearing: 0,
+			bearing: this._eraBearing(),
 			minZoom: this.minZoom,
 			maxPitch: 0,
 			dragRotate: false,
@@ -113,6 +113,11 @@ export class AtlasView {
 			fadeDuration: 150
 		});
 		this.map.addControl(new this.ml.NavigationControl({ showCompass: true, visualizePitch: true }), "top-right");
+		// The compass straightens the map (the era's image square on screen) instead of turning it to north
+		root.querySelector(".maplibregl-ctrl-compass")?.addEventListener("click", (ev) => {
+			ev.stopImmediatePropagation(); ev.preventDefault();
+			this.map.easeTo({ bearing: this._eraBearing(), pitch: 0, duration: 600 });
+		}, true);
 		this.map.on("zoomend", () => {
 			if (this._focus && this.map.getZoom() < (this.viewDefaults.zoom ?? 14) - 0.4) this._focus = null;
 			this._applyRegions();
@@ -386,6 +391,17 @@ export class AtlasView {
 
 	/* ---- big areas: solid when zoomed out, opened up by a click or by zooming in */
 
+	/** Map rotation that shows an era's image square on screen (0 for a north-up image). Set "straight": false in the data to keep north up. */
+	_eraBearing(era = this.era) {
+		const e = this.world?.eras?.[era];
+		const c = e?.corners;
+		if (!c || c.length < 2 || e.straight === false) return 0;
+		const m = (p) => [p[0] / 360, -Math.log(Math.tan(Math.PI / 4 + (p[1] * Math.PI) / 360)) / (2 * Math.PI)];
+		const [a, b] = [m(c[0]), m(c[1])];
+		const deg = (Math.atan2(b[1] - a[1], b[0] - a[0]) * 180) / Math.PI;
+		return Math.abs(deg) < 0.3 ? 0 : deg;
+	}
+
 	_hasRegions(era = this.era) { return !!this.world?.eras?.[era]?.regionsData?.features?.length; }
 	_revealZoom() { return (this.viewDefaults.zoom ?? 14) + 1.4; }
 	regionAt(pt) { return (this.world?.eras?.[this.era]?.regionsData?.features ?? []).find((f) => pointInGeometry(pt, f.geometry)) ?? null; }
@@ -585,7 +601,9 @@ export class AtlasView {
 	/** Switch era (also called when this user's era setting changes). */
 	setEra(era) {
 		if (!this.eraKeys.includes(era) || era === this.era) return;
+		const turn = this.map ? this.map.getBearing() - this._eraBearing() : 0;
 		this.era = era;
+		this.map?.jumpTo({ bearing: this._eraBearing() + (Math.abs(turn) < 0.5 ? 0 : turn) });
 		this.popup?.remove();
 		this._applyEra();
 		this.render();
@@ -787,12 +805,12 @@ export class AtlasView {
 			case "home": {
 				const v = this.viewDefaults;
 				this._focus = null; this._applyRegions();
-				return this.map.flyTo({ center: v.center, zoom: v.zoom, pitch: this.prefs.view3d ? 60 : 0, bearing: this.prefs.view3d ? -20 : 0 });
+				return this.map.flyTo({ center: v.center, zoom: v.zoom, pitch: this.prefs.view3d ? 60 : 0, bearing: this._eraBearing() + (this.prefs.view3d ? -20 : 0) });
 			}
 			case "tilt": {
 				const up = this.map.getPitch() > 5;
 				this.prefs.view3d = !up; this._savePrefs();
-				return this.map.easeTo({ pitch: up ? 0 : 60, bearing: up ? 0 : this.map.getBearing() || -20, duration: 900 });
+				return this.map.easeTo({ pitch: up ? 0 : 60, bearing: up ? this._eraBearing() : (Math.abs(this.map.getBearing() - this._eraBearing()) > 0.5 ? this.map.getBearing() : this._eraBearing() - 20), duration: 900 });
 			}
 			case "pin": return this.mode === "pin" ? this.cancelMode() : this.startMode("pin");
 			case "territory": return this.mode === "territory" ? this.cancelMode() : this.startMode("territory");
