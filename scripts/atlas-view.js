@@ -1287,6 +1287,7 @@ export class AtlasView {
 			<div class="nc-card" style="--card-color:${esc(type.color)}">
 				<div class="nc-card-head"><i class="${esc(pin.icon || type.icon)}"></i><div><div class="nc-card-title">${esc(pin.name || type.name)}</div><div class="nc-card-sub">${esc([pin.categories?.length ? pin.categories.join(", ") : type.name, pin.district].filter(Boolean).join(" · "))}</div></div></div>
 				${pin.image ? `<img class="nc-card-img" src="${esc(pin.image)}" alt="">` : ""}
+				${pin.description ? `<div class="nc-card-desc nc-card-desc-open">${this._richText(pin.description)}</div>` : ""}
 				${pin.note ? `<div class="nc-card-note">${nl2br(pin.note)}</div>` : ""}
 				${this._bookButtons(pin.pages)}
 				<div class="nc-card-foot">${this._audienceText(pin)}${this._linkButton(pin)}</div>
@@ -1305,6 +1306,11 @@ export class AtlasView {
 		});
 	}
 
+	/** Companion / book text: escaped, **bold** kept, paragraphs kept. */
+	_richText(text) {
+		return esc(String(text ?? "")).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/\n/g, "<br>");
+	}
+
 	_showTerritory(id, lngLat) {
 		const t = this._findTerritory(id);
 		if (!t) return;
@@ -1316,6 +1322,8 @@ export class AtlasView {
 			<div class="nc-card" style="--card-color:${esc(color)}">
 				<div class="nc-card-head"><i class="fa-solid fa-flag"></i><div><div class="nc-card-title">${esc(t.name || "Territory")}</div><div class="nc-card-sub">${esc(sub)}</div></div></div>
 				${t.note ? `<div class="nc-card-note">${nl2br(t.note)}</div>` : ""}
+				${faction && (faction.leader || faction.activities || faction.look) ? `<div class="nc-card-facts">${[["Leader", faction.leader], ["Activities", faction.activities], ["Look", faction.look]].filter(([, v]) => v).map(([k, v]) => `<div><b>${k}:</b> ${esc(v)}</div>`).join("")}</div>` : ""}
+				${faction?.description ? `<details class="nc-card-desc"><summary>About ${esc(faction.name)}</summary><div>${this._richText(faction.description)}</div></details>` : ""}
 				<div class="nc-card-foot">${this._audienceText(t)}${this._linkButton(t)}</div>
 				${this._gmButtons("territory", [["shape", "fa-vector-square", "Edit the outline"], ...(this.host.showToPlayers ? [["share", "fa-bullhorn", "Show this to the players"]] : [])])}
 			</div>`;

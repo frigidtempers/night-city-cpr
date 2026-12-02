@@ -113,7 +113,11 @@ async function importStarterPack(era, packId = "pins", { hidden = false } = {}) 
 	let added = 0;
 	await updateData((d) => {
 		for (const t of pack.pinTypes ?? []) if (!d.config.pinTypes.some((x) => x.id === t.id)) d.config.pinTypes.splice(Math.max(0, d.config.pinTypes.length - 1), 0, structuredClone(t));
-		for (const f of pack.factions ?? []) if (!d.config.factions.some((x) => x.id === f.id)) d.config.factions.push(structuredClone(f));
+		for (const f of pack.factions ?? []) {
+			const have = d.config.factions.find((x) => x.id === f.id);
+			if (!have) d.config.factions.push(structuredClone(f));
+			else for (const k of ["leader", "activities", "look", "description"]) if (f[k] && !have[k]) have[k] = f[k];
+		}
 		for (const kind of ["pins", "territories"]) {
 			const have = new Set(d[kind].filter((p) => p.source).map((p) => `${p.source}:${p.ref}:${p.era}`));
 			for (const p of pack[kind] ?? []) {
@@ -239,7 +243,7 @@ async function refresh2045Companion() {
 			const np = byRef.get(q.ref);
 			if (!np) return false; // duplicate book entries folded into their Companion location
 			seen.add(q.ref);
-			Object.assign(q, { type: np.type, icon: np.icon, category: np.category, categories: np.categories, cid: np.cid, hangout: np.hangout, district: q.district || np.district });
+			Object.assign(q, { type: np.type, icon: np.icon, category: np.category, categories: np.categories, cid: np.cid, hangout: np.hangout, description: np.description, district: q.district || np.district });
 			if (!q.note || (np.note ?? "").startsWith(q.note)) q.note = np.note;
 			return true;
 		});
