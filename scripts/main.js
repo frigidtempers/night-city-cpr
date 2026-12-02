@@ -253,6 +253,18 @@ async function refresh2045Companion() {
 	await importStarterPack("2045", "gangs", { hidden: !revealed });
 }
 
+/** Turf whose faction id was written as "g-the-…" (Prime-Time Players, Street Queens) points at no faction; point it at the real one. */
+async function fixOrphanTurf() {
+	if (!game.user.isGM || game.users.activeGM?.id !== game.user.id) return;
+	const data = getData();
+	const ids = new Set(data.config.factions.map((f) => f.id));
+	const bad = data.territories.filter((t) => t.faction && !ids.has(t.faction) && ids.has(t.faction.replace(/^g-the-/, "g-")));
+	if (!bad.length) return;
+	await updateData((d) => {
+		for (const t of d.territories) if (t.faction && !ids.has(t.faction) && ids.has(t.faction.replace(/^g-the-/, "g-"))) t.faction = t.faction.replace(/^g-the-/, "g-");
+	});
+}
+
 /** A window showing the user's own sourcebook PDF (Foundry's built-in PDF viewer), opened at a page. */
 class BookViewer extends foundry.applications.api.ApplicationV2 {
 	static DEFAULT_OPTIONS = {
@@ -865,7 +877,7 @@ Hooks.once("ready", () => {
 	};
 	game.modules.get(MODULE_ID).api = api;
 
-	migrateFrame().then(() => refresh2045Packs()).then(() => refresh2045Companion()).then(() => offerStarterPins());
+	migrateFrame().then(() => refresh2045Packs()).then(() => refresh2045Companion()).then(() => fixOrphanTurf()).then(() => offerStarterPins());
 
 	game.socket.on(SOCKET, (msg) => {
 		if (msg?.action !== "open") return;
