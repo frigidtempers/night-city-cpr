@@ -97,6 +97,8 @@ export class AtlasView {
 			zoom: v.zoom,
 			pitch: 0,
 			bearing: this._eraBearing(),
+			// No snap-to-north: 2045 sits ~5° off north to show its atlas square, and the snap pulled it back after every drag.
+			bearingSnap: 0,
 			minZoom: this.minZoom,
 			maxPitch: 0,
 			dragRotate: false,
