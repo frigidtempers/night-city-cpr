@@ -202,6 +202,53 @@ async function refresh2045Packs() {
 	}
 }
 
+/**
+ * 2045 pins got the Cyberpunk RED Companion's data (0.16): every pin sorted into the Companion's categories with an
+ * icon, ~230 more locations, gang hangouts noted, and turf for two more gangs. Updated in place, once:
+ * the GM's own pins, moved positions, show/hide choices and edited notes are kept.
+ */
+async function refresh2045Companion() {
+	if (!game.user.isGM || game.users.activeGM?.id !== game.user.id) return;
+	const data = getData();
+	if (data.config.packs2045 === "companion-1") return;
+	const world = await loadWorld();
+	const sp = eraPacks(world?.eras?.["2045"]).find((x) => x.id === "pins");
+	if (!sp?.file) return;
+	const res = await fetch(`${dataFolderUrl()}/${sp.file}`);
+	if (!res.ok) return;
+	const pack = await res.json();
+	if (pack.version !== "companion-1") return;
+	const mine = data.pins.filter((q) => q.source === "nc2045" && q.era === "2045");
+	if (!mine.length) { await updateData((d) => { d.config.packs2045 = "companion-1"; }); return; }
+	const have = new Set(mine.map((q) => q.ref));
+	const added = pack.pins.filter((q) => !have.has(q.ref)).length;
+	const ok = await foundry.applications.api.DialogV2.confirm({
+		window: { title: "Night City Atlas: Cyberpunk RED Companion locations" },
+		content: `<p>The 2045 map data now includes the Cyberpunk RED Companion's locations (used with Level Up Software's permission).</p>
+			<p>Update your 2045 pins? This adds <b>${added}</b> locations, sorts every book pin into the Companion's categories with its own icon (bars, ripperdocs, NCART stations…), notes which gangs hang out where, and adds turf for the Red Chrome Legion and the Sinful Adams.</p>
+			<p>Your own pins, any pin you moved, your show/hide choices and notes you edited are kept.</p>`
+	});
+	if (!ok) return;
+	const byRef = new Map(pack.pins.map((q) => [q.ref, q]));
+	const revealed = mine.filter((q) => q.revealed !== false).length >= mine.length / 2;
+	await updateData((d) => {
+		for (const t of pack.pinTypes ?? []) if (!d.config.pinTypes.some((x) => x.id === t.id)) d.config.pinTypes.push(structuredClone(t));
+		const seen = new Set();
+		d.pins = d.pins.filter((q) => {
+			if (!(q.source === "nc2045" && q.era === "2045")) return true;
+			const np = byRef.get(q.ref);
+			if (!np) return false; // duplicate book entries folded into their Companion location
+			seen.add(q.ref);
+			Object.assign(q, { type: np.type, icon: np.icon, category: np.category, categories: np.categories, cid: np.cid, hangout: np.hangout, district: q.district || np.district });
+			if (!q.note || (np.note ?? "").startsWith(q.note)) q.note = np.note;
+			return true;
+		});
+		for (const np of pack.pins) if (!seen.has(np.ref)) d.pins.push({ ...structuredClone(np), id: newId(), audience: "all", revealed });
+		d.config.packs2045 = "companion-1";
+	});
+	await importStarterPack("2045", "gangs", { hidden: !revealed });
+}
+
 /** A window showing the user's own sourcebook PDF (Foundry's built-in PDF viewer), opened at a page. */
 class BookViewer extends foundry.applications.api.ApplicationV2 {
 	static DEFAULT_OPTIONS = {
@@ -346,7 +393,7 @@ function makeHost() {
 		},
 		async editPin(pin) {
 			const values = await pinForm(pin, getData().config, currentEra());
-			if (values) await replace("pins", { ...pin, ...values });
+			if (values) await replace("pins", { ...pin, ...values, ...(values.type && values.type !== pin.type ? { icon: undefined, category: undefined, categories: undefined } : {}) });
 		},
 		movePin: (pin, coords) => pin && replace("pins", { ...pin, coords }),
 		deletePin: (pin) => remove("pins", pin, "pin"),
@@ -814,7 +861,7 @@ Hooks.once("ready", () => {
 	};
 	game.modules.get(MODULE_ID).api = api;
 
-	migrateFrame().then(() => refresh2045Packs()).then(() => offerStarterPins());
+	migrateFrame().then(() => refresh2045Packs()).then(() => refresh2045Companion()).then(() => offerStarterPins());
 
 	game.socket.on(SOCKET, (msg) => {
 		if (msg?.action !== "open") return;

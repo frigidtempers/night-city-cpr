@@ -118,6 +118,7 @@ export class AtlasView {
 			ev.stopImmediatePropagation(); ev.preventDefault();
 			this.map.easeTo({ bearing: this._eraBearing(), pitch: 0, duration: 600 });
 		}, true);
+		this.map.on("moveend", () => { if (this._pinList?.length) this._renderPins(); });
 		this.map.on("zoomend", () => {
 			if (this._focus && this.map.getZoom() < (this.viewDefaults.zoom ?? 14) - 0.4) this._focus = null;
 			this._applyRegions();
@@ -747,9 +748,41 @@ export class AtlasView {
 		this.map.getSource("nc-blocks")?.setData({ type: "FeatureCollection", features: this.host.isGM ? this._blocks().map((c) => ({ type: "Feature", properties: {}, geometry: { type: "Point", coordinates: c } })) : [] });
 
 		// Pins
-		const pins = p.pins === false ? [] : (this.data.pins ?? []).filter(visible).filter((pin) => p.pinTypes[pin.type] !== false).filter((pin) => this._pinOnOverview(pin));
-		const keep = new Set();
+		const pins = p.pins === false ? [] : (this.data.pins ?? []).filter(visible).filter((pin) => p.pinTypes[pin.type] !== false)
+			.filter((pin) => !pin.category || p.pinCats?.[pin.category] !== false).filter((pin) => this._pinOnOverview(pin));
+		this._pinList = pins;
+		this._renderPins();
+	}
+
+	/** Zoom below which nearby pins merge into numbered clusters. */
+	static CLUSTER_ZOOM = 15.3;
+
+	/** Groups pins that sit within ~54 px of each other on screen (only when zoomed out). */
+	_clusterPins(pins) {
+		if (!this.map || this.map.getZoom() >= AtlasView.CLUSTER_ZOOM || pins.length < 2 || this.mode !== "none") return { singles: pins, clusters: [] };
+		const cell = 54, cells = new Map();
 		for (const pin of pins) {
+			const pt = this.map.project(pin.coords);
+			const key = `${Math.floor(pt.x / cell)}:${Math.floor(pt.y / cell)}`;
+			(cells.get(key) ?? cells.set(key, []).get(key)).push(pin);
+		}
+		const singles = [], clusters = [];
+		for (const [key, list] of cells) {
+			if (list.length === 1) { singles.push(list[0]); continue; }
+			const lng = list.reduce((a, q) => a + q.coords[0], 0) / list.length, lat = list.reduce((a, q) => a + q.coords[1], 0) / list.length;
+			const counts = {};
+			for (const q of list) counts[q.type] = (counts[q.type] ?? 0) + 1;
+			const top = Object.entries(counts).sort((a, b) => b[1] - a[1])[0][0];
+			clusters.push({ key, coords: [lng, lat], pins: list, type: top });
+		}
+		return { singles, clusters };
+	}
+
+	_renderPins() {
+		const pins = this._pinList ?? [];
+		const { singles, clusters } = this._clusterPins(pins);
+		const keep = new Set();
+		for (const pin of singles) {
 			keep.add(pin.id);
 			let marker = this.markers.get(pin.id);
 			if (!marker) {
@@ -769,10 +802,10 @@ export class AtlasView {
 			const type = this._pinType(pin.type);
 			const el = marker.getElement();
 			el.style.setProperty("--pin-color", type.color);
-			el.querySelector(".nc-pin-head i").className = type.icon;
+			el.querySelector(".nc-pin-head i").className = pin.icon || type.icon;
 			el.querySelector(".nc-pin-label").textContent = pin.name || type.name;
 			el.classList.toggle("nc-secret", this.host.isGM && this._isSecret(pin));
-			el.title = pin.name || type.name;
+			el.title = pin.name ? `${pin.name}${pin.category ? ` · ${pin.category}` : ""}` : type.name;
 			el.dataset.pinId = pin.id;
 			if (!marker.isDragging?.()) marker.setLngLat(pin.coords);
 		}
@@ -782,6 +815,23 @@ export class AtlasView {
 				this.markers.delete(id);
 			}
 		}
+		// Clusters: a numbered badge in the colour of the commonest pin group; click to zoom in.
+		for (const m of this._clusterMarkers ?? []) m.remove();
+		this._clusterMarkers = clusters.map((c) => {
+			const el = document.createElement("div");
+			el.className = "nc-cluster";
+			el.style.setProperty("--pin-color", this._pinType(c.type).color);
+			el.textContent = c.pins.length;
+			el.title = c.pins.slice(0, 8).map((q) => q.name).join("\n") + (c.pins.length > 8 ? `\n+${c.pins.length - 8} more` : "");
+			el.addEventListener("click", (ev) => {
+				ev.stopPropagation();
+				const xs = c.pins.map((q) => q.coords[0]), ys = c.pins.map((q) => q.coords[1]);
+				const span = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
+				if (span < 1e-6) return this.map.easeTo({ center: c.coords, zoom: AtlasView.CLUSTER_ZOOM + 0.2 });
+				this.map.fitBounds([[Math.min(...xs), Math.min(...ys)], [Math.max(...xs), Math.max(...ys)]], { padding: 80, maxZoom: AtlasView.CLUSTER_ZOOM + 1.5, duration: 600 });
+			});
+			return new this.ml.Marker({ element: el, anchor: "center" }).setLngLat(c.coords).addTo(this.map);
+		});
 	}
 
 	_findPin(id) { return (this.data.pins ?? []).find((p) => p.id === id); }
@@ -1235,7 +1285,7 @@ export class AtlasView {
 		const type = this._pinType(pin.type);
 		const html = `
 			<div class="nc-card" style="--card-color:${esc(type.color)}">
-				<div class="nc-card-head"><i class="${esc(type.icon)}"></i><div><div class="nc-card-title">${esc(pin.name || type.name)}</div><div class="nc-card-sub">${esc(type.name)}</div></div></div>
+				<div class="nc-card-head"><i class="${esc(pin.icon || type.icon)}"></i><div><div class="nc-card-title">${esc(pin.name || type.name)}</div><div class="nc-card-sub">${esc([pin.categories?.length ? pin.categories.join(", ") : type.name, pin.district].filter(Boolean).join(" · "))}</div></div></div>
 				${pin.image ? `<img class="nc-card-img" src="${esc(pin.image)}" alt="">` : ""}
 				${pin.note ? `<div class="nc-card-note">${nl2br(pin.note)}</div>` : ""}
 				${this._bookButtons(pin.pages)}
@@ -1437,7 +1487,21 @@ export class AtlasView {
 			</section>
 			<section><h4><label class="nc-check"><input type="checkbox" data-flag="pins" ${p.pins !== false ? "checked" : ""}> Pins</label></h4>
 				<div class="nc-pin-all"><button type="button" data-pins-all="1">Show all</button><button type="button" data-pins-all="0">Hide all</button></div>
-				${c.pinTypes.map((t) => chk("pinTypes", t.id, t.name, t.color, t.icon)).join("") || '<div class="nc-dim">No pin types</div>'}</section>
+				${(() => {
+					const inEra = (this.data.pins ?? []).filter((q) => this.host.canSee(q) && (this.host.inEra?.(q, this.era) ?? true));
+					const types = c.pinTypes.filter((t) => inEra.some((q) => q.type === t.id));
+					if (!types.length) return '<div class="nc-dim">No pins in this era yet</div>';
+					return types.map((t) => {
+						const mine = inEra.filter((q) => q.type === t.id);
+						const cats = {};
+						for (const q of mine) if (q.category) cats[q.category] = (cats[q.category] ?? 0) + 1;
+						const keys = Object.keys(cats).sort();
+						const icons = Object.fromEntries(mine.filter((q) => q.category && q.icon).map((q) => [q.category, q.icon]));
+						return `<div class="nc-pin-group">${chk("pinTypes", t.id, `${t.name} (${mine.length})`, t.color, t.icon).replace('<label class="nc-check">', '<label class="nc-check nc-grow">')}
+							${keys.length > 1 ? `<details class="nc-cats"${this._openCats?.has(t.id) ? " open" : ""} data-cats="${esc(t.id)}"><summary>${keys.length} kinds</summary>${keys.map((k) => `
+								<label class="nc-check nc-cat"><input type="checkbox" data-group="pinCats" data-id="${esc(k)}" ${p.pinCats?.[k] === false ? "" : "checked"}><i class="${esc(icons[k] || t.icon)}" style="color:${esc(t.color)}"></i>${esc(k)} <em>${cats[k]}</em></label>`).join("")}</details>` : ""}</div>`;
+					}).join("");
+				})()}</section>
 			<section><h4><label class="nc-check"><input type="checkbox" data-flag="territories" ${p.territories ? "checked" : ""}> Territories</label></h4>
 				${(() => { const used = new Set((this.data.territories ?? []).filter((t) => this.host.canSee(t) && (this.host.inEra?.(t, this.era) ?? true)).map((t) => t.faction));
 					const list = c.factions.filter((f) => used.has(f.id));
@@ -1476,10 +1540,14 @@ export class AtlasView {
 			this._savePrefs();
 			this.render();
 		}));
+		this.panel.querySelectorAll("details[data-cats]").forEach((d) => d.addEventListener("toggle", () => {
+			(this._openCats ??= new Set())[d.open ? "add" : "delete"](d.dataset.cats);
+		}));
 		this.panel.querySelectorAll("[data-pins-all]").forEach((b) => b.addEventListener("click", () => {
 			const on = b.dataset.pinsAll === "1";
 			p.pins = true;
 			for (const t of c.pinTypes) p.pinTypes[t.id] = on;
+			p.pinCats = {};
 			if (!on) p.pins = false;
 			this._savePrefs(); this._applyEra(); this.render(); this._renderPanel();
 		}));

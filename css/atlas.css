@@ -909,3 +909,21 @@
 .nc-book-frame { width: 100%; height: 100%; border: 0; background: #1f2937; }
 .nc-pin-all { display: flex; gap: 6px; margin: 2px 0 6px; }
 .nc-pin-all button { flex: 1; padding: 2px 6px; font-size: 11px; line-height: 18px; }
+
+/* Pin clusters (zoomed out) */
+.nc-cluster {
+	min-width: 30px; height: 30px; padding: 0 7px; border-radius: 15px; box-sizing: border-box;
+	display: flex; align-items: center; justify-content: center; cursor: pointer;
+	font: 700 13px/1 var(--font-primary, sans-serif); color: #0b0b0d;
+	background: var(--pin-color, #9ca3af); border: 2px solid rgba(10, 12, 16, 0.85);
+	box-shadow: 0 0 0 3px color-mix(in srgb, var(--pin-color, #9ca3af) 35%, transparent), 0 2px 6px rgba(0, 0, 0, 0.6);
+}
+.nc-cluster:hover { transform: scale(1.12); }
+
+/* Layers: pin groups with their kinds */
+.nc-pin-group { margin: 2px 0; }
+.nc-pin-group .nc-cats { margin: 0 0 4px 26px; font-size: 0.86em; }
+.nc-pin-group .nc-cats summary { cursor: pointer; opacity: 0.75; }
+.nc-pin-group .nc-cat { gap: 6px; }
+.nc-pin-group .nc-cat i { width: 14px; text-align: center; }
+.nc-pin-group .nc-cat em { margin-left: auto; opacity: 0.6; font-style: normal; }
