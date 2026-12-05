@@ -181,10 +181,14 @@ async function migrateFrame() {
  * and gang turf drawn around hangouts and influence markers. Offer to swap the old copies once.
  * Pins, territories and routes the GM made themselves are never touched.
  */
+// 2045 pin data versions, oldest first. A world at (or past) a version is never asked about it again.
+const PACKS2045 = ["district-maps", "companion-1"];
+const packs2045At = (v) => PACKS2045.indexOf(getData().config.packs2045) >= PACKS2045.indexOf(v);
+
 async function refresh2045Packs() {
 	if (!game.user.isGM || game.users.activeGM?.id !== game.user.id) return;
 	const data = getData();
-	if (data.config.packs2045 === "district-maps") return;
+	if (packs2045At("district-maps") || data.config.packs2045Declined?.includes("district-maps")) return;
 	const oldPins = data.pins.filter((p) => p.source === "nc2045" && p.era === "2045");
 	const oldTurf = data.territories.filter((t) => ["nc2045-gangs", "nc2045-hangouts"].includes(t.source) && t.era === "2045");
 	if (!oldPins.length && !oldTurf.length) { await updateData((d) => { d.config.packs2045 = "district-maps"; }); return; }
@@ -197,8 +201,10 @@ async function refresh2045Packs() {
 		if (ok) {
 			d.pins = d.pins.filter((p) => !(p.source === "nc2045" && p.era === "2045"));
 			d.territories = d.territories.filter((t) => !(["nc2045-gangs", "nc2045-hangouts"].includes(t.source) && t.era === "2045"));
+			d.config.packs2045 = "district-maps";
+		} else {
+			d.config.packs2045Declined = [...new Set([...(d.config.packs2045Declined ?? []), "district-maps"])];
 		}
-		d.config.packs2045 = "district-maps";
 	});
 	if (ok) {
 		await importStarterPack("2045", "pins", { hidden: false });
@@ -211,10 +217,10 @@ async function refresh2045Packs() {
  * icon, ~230 more locations, gang hangouts noted, and turf for two more gangs. Updated in place, once:
  * the GM's own pins, moved positions, show/hide choices and edited notes are kept.
  */
-async function refresh2045Companion() {
+async function refresh2045Companion({ force = false } = {}) {
 	if (!game.user.isGM || game.users.activeGM?.id !== game.user.id) return;
 	const data = getData();
-	if (data.config.packs2045 === "companion-1") return;
+	if (!force && (packs2045At("companion-1") || data.config.packs2045Declined?.includes("companion-1"))) return;
 	const world = await loadWorld();
 	const sp = eraPacks(world?.eras?.["2045"]).find((x) => x.id === "pins");
 	if (!sp?.file) return;
@@ -230,9 +236,13 @@ async function refresh2045Companion() {
 		window: { title: "Night City Atlas: Cyberpunk RED Companion locations" },
 		content: `<p>The 2045 map data now includes the Cyberpunk RED Companion's locations (used with Level Up Software's permission).</p>
 			<p>Update your 2045 pins? This adds <b>${added}</b> locations, sorts every book pin into the Companion's categories with its own icon (bars, ripperdocs, NCART stations…), notes which gangs hang out where, and adds turf for the Red Chrome Legion and the Sinful Adams.</p>
-			<p>Your own pins, any pin you moved, your show/hide choices and notes you edited are kept.</p>`
+			<p>Your own pins, any pin you moved, your show/hide choices and notes you edited are kept.</p>
+			<p><i>You won't be asked again either way.</i></p>`
 	});
-	if (!ok) return;
+	if (!ok) {
+		await updateData((d) => { d.config.packs2045Declined = [...new Set([...(d.config.packs2045Declined ?? []), "companion-1"])]; });
+		return;
+	}
 	const byRef = new Map(pack.pins.map((q) => [q.ref, q]));
 	const revealed = mine.filter((q) => q.revealed !== false).length >= mine.length / 2;
 	await updateData((d) => {
@@ -842,6 +852,8 @@ Hooks.on("getSceneControlButtons", (controls) => {
 
 Hooks.once("ready", () => {
 	const api = {
+		/** Run the 2045 Companion pin update on demand: game.modules.get("night-city-cpr").api.update2045Pins() */
+		update2045Pins: () => refresh2045Companion({ force: true }),
 		/** Open the map. Optionally focus: { pin: id } / { territory: id } / { route: id }, plus { era: "2045" | "2077" } */
 		open: (focus) => NightCityAtlasApp.open(focus),
 		close: () => NightCityAtlasApp.instance?.close(),
